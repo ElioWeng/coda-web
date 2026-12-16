@@ -40,6 +40,10 @@
     {
       "destination": "/api/proxy?route=qq",
       "source": "/api/qq"
+    },
+    {
+      "destination": "/api/proxy?route=netease-search",
+      "source": "/api/netease/search"
     }
   ]
 }

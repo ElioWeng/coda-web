@@ -63,7 +63,7 @@ export default async function handler(req, res) {
 
   if (route === 'health') {
     if (req.method !== 'GET') return send(res, 405, { error: 'method_not_allowed' });
-    return send(res, 200, { ok: true, proxy: 'coda-web', platforms: ['qishui', 'bodian', 'gd', 'qq'] }, 'no-store');
+    return send(res, 200, { ok: true, proxy: 'coda-web', platforms: ['qishui', 'bodian', 'gd', 'qq', 'netease'] }, 'no-store');
   }
 
   // ---- 汽水：推荐歌单 / 歌单详情 ----
@@ -140,6 +140,18 @@ export default async function handler(req, res) {
       route === 'bodian-lyrics' ? 'private, max-age=300' : 'no-store');
   }
 
+
+  // ---- 网易云搜索代理（cloudsearch：结果直接带封面地址，省封面请求）----
+  if (route === 'netease-search') {
+    if (req.method !== 'GET') return send(res, 405, { error: 'method_not_allowed' });
+    const kw = (url.searchParams.get('kw') || '').slice(0, 100).trim();
+    if (!kw) return send(res, 400, { error: 'invalid_request', message: '缺少搜索词' });
+    const q = new URLSearchParams({
+      keywords: kw,
+      limit: String(clampInt(url.searchParams.get('limit'), 30, 1, 50)),
+    });
+    return forward(res, '/api/music-data/cloudsearch?' + q.toString(), { method: 'GET' }, 'private, max-age=120');
+  }
 
   // ---- GD 音乐接口代理（网易云/JOOX 等搜索、播放地址、歌词、封面、歌单）----
   // 手机只连本站域名，避免直连上游在移动网络下不稳定；参数白名单校验。
