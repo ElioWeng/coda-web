@@ -1,0 +1,37 @@
+{
+  "functions": {
+    "api/proxy.mjs": {
+      "maxDuration": 30
+    }
+  },
+  "rewrites": [
+    {
+      "destination": "/api/proxy?route=health",
+      "source": "/api/health"
+    },
+    {
+      "destination": "/api/proxy?route=qishui-recommend",
+      "source": "/api/qishui/recommend"
+    },
+    {
+      "destination": "/api/proxy?route=qishui-search",
+      "source": "/api/qishui/search"
+    },
+    {
+      "destination": "/api/proxy?route=qishui-track",
+      "source": "/api/qishui/track"
+    },
+    {
+      "destination": "/api/proxy?route=bodian-search",
+      "source": "/api/bodian/search"
+    },
+    {
+      "destination": "/api/proxy?route=bodian-audio",
+      "source": "/api/bodian/audio"
+    },
+    {
+      "destination": "/api/proxy?route=bodian-lyrics",
+      "source": "/api/bodian/lyrics"
+    }
+  ]
+}
