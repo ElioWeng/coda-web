@@ -105,6 +105,13 @@ h1.pg{font-size:30px;margin:2px 0 2px;letter-spacing:-.3px}
 .badge.warn{background:rgba(255,159,10,.18);color:#b96a00}
 .badge.src-netease{background:rgba(255,55,95,.13);color:#d61c46}
 .badge.src-kugou{background:rgba(10,132,255,.13);color:#0066d6}
+.badge.src-qq{background:rgba(48,209,88,.15);color:#128a3e}
+.badge.src-kuwo{background:rgba(255,159,10,.16);color:#b96a00}
+.badge.src-joox{background:rgba(94,92,230,.15);color:#4a48c9}
+.badge.src-deezer{background:rgba(191,90,242,.15);color:#8e3ec9}
+.badge.src-apple{background:rgba(120,120,140,.18);color:var(--ink2)}
+.badge.src-bilibili{background:rgba(255,120,180,.16);color:#d63384}
+.badge.preview{background:rgba(255,159,10,.2);color:#b96a00}
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]) .badge.ok{color:#4be07a}:root:not([data-theme="light"]) .badge.warn{color:#ffb340}:root:not([data-theme="light"]) .badge.src-netease{color:#ff7d9c}:root:not([data-theme="light"]) .badge.src-kugou{color:#6db9ff}}
 :root[data-theme="dark"] .badge.ok{color:#4be07a}:root[data-theme="dark"] .badge.warn{color:#ffb340}
 :root[data-theme="dark"] .badge.src-netease{color:#ff7d9c}:root[data-theme="dark"] .badge.src-kugou{color:#6db9ff}
@@ -678,7 +685,7 @@ function toggleFav(s){
 function cleanSong(s){
   return {id:String(s.id),name:s.name,artist:s.artist,album:s.album||'',source:s.source,
     picId:s.picId||'',picUrl:s.picUrl||'',duration:s.duration||0,
-    lrcUrl:s.lrcUrl||'',playUrl:s.playUrl||''};
+    lrcUrl:s.lrcUrl||'',playUrl:s.playUrl||'',preview:s.preview?1:0};
 }
 function pushHistory(s){
   store.history=store.history.filter(function(h){return songKey(h)!==songKey(s);});
@@ -688,12 +695,20 @@ function pushHistory(s){
 
 /* ================= 平台与接口 ================= */
 var PLATFORMS=[
- {id:'aggregate',name:'聚合',status:'on',note:'同时搜网易云与酷狗，播放自动换源'},
- {id:'netease',name:'网易云音乐',status:'on',note:'可搜索、可播放、同步歌词'},
- {id:'kugou',name:'酷狗音乐',status:'partial',note:'可搜索；直链不可用时自动换源播放'},
- {id:'qq',name:'QQ音乐',status:'off',note:'待接入：需官方授权 / 扫码登录'},
- {id:'qishui',name:'汽水音乐',status:'off',note:'待接入：需扫码登录'},
- {id:'bodian',name:'波点音乐',status:'off',note:'待接入：需扫码登录'}
+ {id:'aggregate',name:'聚合',status:'on',note:'同时搜已接通的全部平台，同一首歌只出现一次，播放自动换源'},
+ {id:'netease',name:'网易云音乐',status:'on',note:'可搜索、可播放全曲、同步歌词'},
+ {id:'qq',name:'QQ音乐',status:'on',note:'可搜索、可播放全曲（无损），歌词自动匹配'},
+ {id:'kugou',name:'酷狗音乐',status:'partial',note:'可搜索、有歌词；直链受会员限制，播放时自动换源'},
+ {id:'kuwo',name:'酷我音乐',status:'partial',note:'可搜索；直链需官方签名，播放时自动换源'},
+ {id:'joox',name:'JOOX',status:'on',note:'可搜索、可播放全曲、同步歌词'},
+ {id:'deezer',name:'Deezer',status:'preview',note:'可搜索，官方 30 秒试听（已标注）'},
+ {id:'apple',name:'Apple Music',status:'preview',note:'可搜索，iTunes 官方试听片段（已标注）'},
+ {id:'bilibili',name:'哔哩哔哩',status:'partial',note:'可搜索音乐视频；无音频直链，播放时自动换源'},
+ {id:'qishui',name:'汽水音乐',status:'off',note:'待接入：接口需服务端代理与登录态，浏览器跨域直连被拦截'},
+ {id:'bodian',name:'波点音乐',status:'off',note:'待接入：接口需服务端代理，浏览器跨域直连被拦截'},
+ {id:'migu',name:'咪咕音乐',status:'off',note:'待接入：官方接口需签名/登录，暂无可用公开接口'},
+ {id:'kkbox',name:'KKBOX',status:'off',note:'待接入：需官方授权令牌'},
+ {id:'spotify',name:'Spotify',status:'off',note:'待接入：需官方授权，全曲需 Premium 账号'}
 ];
 function platName(id){var p=PLATFORMS.filter(function(x){return x.id===id;})[0];return p?p.name:id;}
 var GD='https://music-api.gdstudio.xyz/api.php';
@@ -710,8 +725,8 @@ function ensureCover(song){
   var key=songKey(song);
   if(song.picUrl)return Promise.resolve(song.picUrl);
   if(coverCache[key])return coverCache[key];
-  if(song.source==='netease'&&song.picId){
-    coverCache[key]=fetchJSON(GD+'?types=pic&id='+encodeURIComponent(song.picId)+'&source=netease&size=400',12000)
+  if((song.source==='netease'||song.source==='joox')&&song.picId){
+    coverCache[key]=fetchJSON(GD+'?types=pic&id='+encodeURIComponent(song.picId)+'&source='+song.source+'&size=400',12000)
       .then(function(d){song.picUrl=(d&&d.url)||'';return song.picUrl;})
       .catch(function(){return '';});
     return coverCache[key];
@@ -729,9 +744,10 @@ function hydrateCovers(root,songs){
   });
 }
 
-function normGD(d){
+function normGD(d,source){
+  var pic=String(d.pic_id||'');
   return {id:String(d.id),name:d.name,artist:(d.artist||[]).join(' / '),album:d.album||'',
-    source:'netease',picId:String(d.pic_id||''),picUrl:'',duration:0,lrcUrl:'',playUrl:''};
+    source:source||'netease',picId:pic,picUrl:pic.indexOf('//')===0?'https:'+pic:'',duration:0,lrcUrl:'',playUrl:''};
 }
 function normTrack(t){
   return {id:String(t.id),name:t.name,artist:(t.ar||[]).map(function(a){return a.name;}).join(' / '),
@@ -739,9 +755,21 @@ function normTrack(t){
     picUrl:((t.al&&t.al.picUrl)||'').replace(/^http:/,'https:')+(t.al&&t.al.picUrl?'?param=300y300':''),
     duration:t.dt?Math.round(t.dt/1000):0,lrcUrl:'',playUrl:''};
 }
-function searchNetease(kw,count){
-  return fetchJSON(GD+'?types=search&count='+(count||30)+'&source=netease&pages=1&name='+encodeURIComponent(kw),18000)
-    .then(function(arr){return (Array.isArray(arr)?arr:[]).map(normGD);});
+function searchGD(source,kw,count){
+  return fetchJSON(GD+'?types=search&count='+(count||30)+'&source='+source+'&pages=1&name='+encodeURIComponent(kw),18000)
+    .then(function(arr){return (Array.isArray(arr)?arr:[]).map(function(d){return normGD(d,source);});});
+}
+function searchNetease(kw,count){return searchGD('netease',kw,count);}
+var VKEYS='https://api.vkeys.cn';
+function searchQQ(kw){
+  return fetchJSON(VKEYS+'/music/tencent/search/song?keyword='+encodeURIComponent(kw)+'&limit=30',18000)
+    .then(function(d){
+      var list=(d&&d.data&&d.data.list)||[];
+      return list.map(function(x){
+        return {id:x.songMID,name:x.title,artist:x.singer||'',album:x.album||'',source:'qq',
+          picId:'',picUrl:x.cover||'',duration:x.interval||0,lrcUrl:'',playUrl:''};
+      });
+    });
 }
 function searchKugou(kw){
   return fetchJSON(METING+'?server=kugou&type=search&id='+encodeURIComponent(kw),18000)
@@ -753,6 +781,96 @@ function searchKugou(kw){
       });
     });
 }
+/* 酷我搜索接口返回 try{var jsondata={...}}，用 script 标签加载（免跨域） */
+var kuwoBusy=false;
+function searchKuwo(kw){
+  return new Promise(function(resolve,reject){
+    var tries=0;
+    (function attempt(){
+      if(kuwoBusy&&tries<20){tries++;setTimeout(attempt,300);return;}
+      kuwoBusy=true;
+      var done=false;
+      var sc=document.createElement('script');
+      var timer=setTimeout(function(){finish(new Error('kuwo-timeout'));},16000);
+      function finish(err,data){
+        if(done)return;done=true;clearTimeout(timer);kuwoBusy=false;
+        if(sc.parentNode)sc.parentNode.removeChild(sc);
+        if(err)reject(err);else resolve(data);
+      }
+      sc.onload=function(){
+        var d=window.jsondata;try{delete window.jsondata;}catch(e){window.jsondata=undefined;}
+        var list=(d&&d.abslist)||[];
+        finish(null,list.map(function(x){
+          var pic=x.web_albumpic_short?('https://img4.kuwo.cn/star/albumcover/'+String(x.web_albumpic_short).replace(/^120\//,'300/')):'';
+          var name=String(x.SONGNAME||x.NAME||'').replace(/&nbsp;/g,' ').replace(/<[^>]+>/g,'');
+          return {id:String(x.DC_TARGETID||x.MUSICRID||name),name:name,
+            artist:String(x.ARTIST||'').replace(/&nbsp;/g,' '),
+            album:String(x.ALBUM||'').replace(/&nbsp;/g,' '),source:'kuwo',
+            picId:'',picUrl:pic,duration:+x.DURATION||0,lrcUrl:'',playUrl:''};
+        }));
+      };
+      sc.onerror=function(){finish(new Error('kuwo-load-fail'));};
+      sc.src='https://search.kuwo.cn/r.s?all='+encodeURIComponent(kw)
+        +'&ft=music&itemset=web_2013&client=kt&pn=0&rn=30&rformat=json&encoding=utf8';
+      document.head.appendChild(sc);
+    })();
+  });
+}
+/* Deezer 官方 API 无跨域头，用 JSONP */
+function jsonp(url,cbParam){
+  return new Promise(function(resolve,reject){
+    var cb='__coda_cb_'+Math.random().toString(36).slice(2,10);
+    var sc=document.createElement('script');
+    var timer=setTimeout(function(){cleanup();reject(new Error('jsonp-timeout'));},16000);
+    function cleanup(){clearTimeout(timer);try{delete window[cb];}catch(e){}
+      if(sc.parentNode)sc.parentNode.removeChild(sc);}
+    window[cb]=function(data){cleanup();resolve(data);};
+    sc.onerror=function(){cleanup();reject(new Error('jsonp-fail'));};
+    sc.src=url+(url.indexOf('?')>=0?'&':'?')+(cbParam||'callback')+'='+cb;
+    document.head.appendChild(sc);
+  });
+}
+function searchDeezer(kw){
+  return jsonp('https://api.deezer.com/search?q='+encodeURIComponent(kw)+'&limit=30&output=jsonp')
+    .then(function(d){
+      return ((d&&d.data)||[]).filter(function(x){return x.preview;}).map(function(x){
+        return {id:String(x.id),name:x.title,artist:(x.artist&&x.artist.name)||'',
+          album:(x.album&&x.album.title)||'',source:'deezer',picId:'',
+          picUrl:(x.album&&x.album.cover_medium)||'',duration:x.duration||0,
+          lrcUrl:'',playUrl:x.preview,preview:1};
+      });
+    });
+}
+function searchApple(kw){
+  function one(country){
+    return fetchJSON('https://itunes.apple.com/search?term='+encodeURIComponent(kw)
+      +'&media=music&entity=song&limit=25&country='+country,16000)
+      .then(function(d){return (d&&d.results)||[];}).catch(function(){return [];});
+  }
+  return Promise.all([one('TW'),one('US')]).then(function(rs){
+    var seen={},out=[];
+    rs[0].concat(rs[1]).forEach(function(x){
+      if(!x.previewUrl||seen[x.trackId])return;seen[x.trackId]=1;
+      out.push({id:String(x.trackId),name:x.trackName,artist:x.artistName||'',
+        album:x.collectionName||'',source:'apple',picId:'',
+        picUrl:(x.artworkUrl100||'').replace('100x100','400x400'),
+        duration:x.trackTimeMillis?Math.round(x.trackTimeMillis/1000):0,
+        lrcUrl:'',playUrl:x.previewUrl,preview:1});
+    });
+    return out.slice(0,30);
+  });
+}
+var SEARCHERS={
+  netease:function(kw){return searchNetease(kw,30);},
+  qq:searchQQ,
+  kugou:searchKugou,
+  kuwo:searchKuwo,
+  joox:function(kw){return searchGD('joox',kw,30);},
+  deezer:searchDeezer,
+  apple:searchApple,
+  bilibili:function(kw){return searchGD('bilibili',kw,30);}
+};
+var AGGREGATE_ORDER=['netease','qq','joox','kugou','kuwo','deezer','apple'];
 function playlistDetail(id){
   return fetchJSON(GD+'?types=playlist&id='+encodeURIComponent(id)+'&source=netease',22000)
     .then(function(d){
@@ -866,7 +984,8 @@ function go(page){
 }
 
 /* ================= 歌曲行 / 卡片 ================= */
-function srcBadge(s){return '<span class="badge src-'+s.source+'">'+esc(platName(s.source).replace('音乐',''))+'</span>';}
+function srcBadge(s){return '<span class="badge src-'+s.source+'">'+esc(platName(s.source).replace('音乐',''))+'</span>'
+  +(s.preview?'<span class="badge preview">试听</span>':'');}
 function songRow(s,i,opts){
   opts=opts||{};
   var cur=state.current&&songKey(state.current)===songKey(s);
@@ -944,7 +1063,7 @@ function loadHome(){
   $('#hero-date').textContent=now.getFullYear()+' 年 '+(now.getMonth()+1)+' 月 '+now.getDate()+' 日 · 星期'+'日一二三四五六'[now.getDay()];
   $('#hero-greet').textContent=h<6?'夜深了，听点安静的':h<11?'早上好':h<14?'中午好':h<18?'下午好':'晚上好';
   $('#hero-plats').innerHTML=PLATFORMS.slice(1).map(function(p){
-    return '<span class="badge'+(p.status==='off'?' off':'')+'">'+esc(p.name)+(p.status==='off'?' · 待接入':p.status==='partial'?' · 可搜':' · 已接通')+'</span>';
+    return '<span class="badge'+(p.status==='off'?' off':'')+'">'+esc(p.name)+(p.status==='off'?' · 待接入':p.status==='partial'?' · 可搜':p.status==='preview'?' · 试听':' · 已接通')+'</span>';
   }).join('');
   $('#scene-grid').innerHTML=SCENES.map(function(sc,i){
     return '<button class="scene" data-scene="'+i+'" style="background:'+sc.grad+'">'+icon(sc.icon)
@@ -1057,7 +1176,7 @@ function renderPlatChips(){
   $('#plat-chips').innerHTML=PLATFORMS.map(function(p){
     var dis=p.status==='off';
     return '<button class="chip'+(state.searchPlat===p.id?' on':'')+'" data-plat="'+p.id+'"'+(dis?' disabled title="待接入"':'')+'>'
-      +esc(p.name)+(p.status==='off'?'<span class="badge">待接入</span>':p.status==='partial'?'<span class="badge">可搜</span>':'')+'</button>';
+      +esc(p.name)+(p.status==='off'?'<span class="badge">待接入</span>':p.status==='partial'?'<span class="badge">可搜</span>':p.status==='preview'?'<span class="badge">试听</span>':'')+'</button>';
   }).join('');
   document.querySelectorAll('[data-plat]').forEach(function(b){
     b.addEventListener('click',function(){
@@ -1073,7 +1192,7 @@ function renderSearchHome(){
     '<div class="sec-head"><h2 style="font-size:17px">热门搜索</h2></div>'
     +'<div class="hot-tags">'+HOT_KW.map(function(k){return '<button class="chip" data-hot="'+esc(k)+'">'+esc(k)+'</button>';}).join('')+'</div>'
     +(hist.length?'<div class="sec"><div class="sec-head"><h2 style="font-size:17px">最近播放</h2></div><div id="search-hist"></div></div>':'')
-    +'<div class="sec"><div class="empty"><b>QQ音乐、汽水音乐、波点音乐待接入</b>这三个平台需要扫码登录或官方授权，网页版还没有接通，所以不会假装能搜能播。网易云可搜可播，酷狗可搜、播放时自动换源。</div></div>';
+    +'<div class="sec"><div class="empty"><b>已接通 8 个平台</b>网易云、QQ音乐、JOOX 可播全曲；酷狗、酷我、哔哩哔哩可搜、播放自动换源；Deezer、Apple Music 为官方试听（已标注）。汽水、波点、咪咕、KKBOX、Spotify 需服务端代理或官方授权，暂标待接入，不会假装能播。</div></div>';
   document.querySelectorAll('[data-hot]').forEach(function(b){
     b.addEventListener('click',function(){$('#search-input').value=b.getAttribute('data-hot');doSearch(b.getAttribute('data-hot'));});
   });
@@ -1093,8 +1212,10 @@ function doSearch(kw){
   var body=$('#search-body');
   body.innerHTML='<div class="spin"></div><p class="sub" style="text-align:center">正在'+esc(platName(state.searchPlat))+'搜索「'+esc(kw)+'」…</p>';
   var jobs=[];
-  if(state.searchPlat==='aggregate'||state.searchPlat==='netease')jobs.push(searchNetease(kw,30).catch(function(){return null;}));
-  if(state.searchPlat==='aggregate'||state.searchPlat==='kugou')jobs.push(searchKugou(kw).catch(function(){return null;}));
+  var plats=state.searchPlat==='aggregate'?AGGREGATE_ORDER:[state.searchPlat];
+  plats.forEach(function(pid){
+    if(SEARCHERS[pid])jobs.push(SEARCHERS[pid](kw).catch(function(){return null;}));
+  });
   Promise.all(jobs).then(function(results){
     var ok=results.filter(function(r){return r!==null;});
     if(!ok.length){
@@ -1103,9 +1224,14 @@ function doSearch(kw){
       return;
     }
     var merged=[];
-    var maxLen=Math.max.apply(null,ok.map(function(r){return r.length;}).concat([0]));
-    for(var i=0;i<maxLen;i++)ok.forEach(function(r){if(r[i])merged.push(r[i]);});
-    state.searchSongs=state.searchPlat==='aggregate'?dedupeSongs(merged):merged;
+    if(state.searchPlat==='aggregate'){
+      /* 按平台优先级合并去重：全曲平台在前，试听平台不会盖掉全曲 */
+      ok.forEach(function(r){merged=merged.concat(r);});
+      state.searchSongs=dedupeSongs(merged);
+    }else{
+      ok.forEach(function(r){merged=merged.concat(r);});
+      state.searchSongs=merged;
+    }
     renderSearchTab();
   });
 }
@@ -1369,8 +1495,9 @@ function renderSettings(){
   seg('quality-seg',store.settings.quality);
   seg('trans-seg',store.settings.trans);
   $('#plat-settings').innerHTML=PLATFORMS.slice(1).map(function(p){
-    var badge=p.status==='on'?'<span class="badge ok">已接通</span>'
+    var badge=p.status==='on'?'<span class="badge ok">已接通 · 全曲</span>'
       :p.status==='partial'?'<span class="badge warn">可搜 · 自动换源</span>'
+      :p.status==='preview'?'<span class="badge warn">试听</span>'
       :'<span class="badge">待接入</span>';
     return '<div class="set-row"><div class="meta"><div class="name">'+esc(p.name)+'</div><div class="d">'+esc(p.note)+'</div></div>'+badge+'</div>';
   }).join('');
@@ -1388,16 +1515,30 @@ function playAt(index){
   state.qIndex=index;
   playSong(state.queue[index]);
 }
+function gdUrl(song){
+  var br=store.settings.quality||'320';
+  return fetchJSON(GD+'?types=url&id='+encodeURIComponent(song.id)+'&source='+song.source+'&br='+br,18000)
+    .then(function(d){
+      if(d&&d.url)return {url:d.url,via:song.source};
+      if(br!=='128')return fetchJSON(GD+'?types=url&id='+encodeURIComponent(song.id)+'&source='+song.source+'&br=128',18000)
+        .then(function(d2){if(d2&&d2.url)return{url:d2.url,via:song.source};throw new Error('no-url');});
+      throw new Error('no-url');
+    });
+}
 function resolvePlayUrl(song){
-  if(song.source==='netease'){
-    var br=store.settings.quality||'320';
-    return fetchJSON(GD+'?types=url&id='+encodeURIComponent(song.id)+'&source=netease&br='+br,18000)
+  if(song.source==='netease'||song.source==='joox'){
+    return gdUrl(song).catch(function(){return switchSource(song);});
+  }
+  if(song.source==='qq'){
+    return fetchJSON(VKEYS+'/music/tencent/song/link?mid='+encodeURIComponent(song.id),20000)
       .then(function(d){
-        if(d&&d.url)return {url:d.url,via:'netease'};
-        if(br!=='128')return fetchJSON(GD+'?types=url&id='+encodeURIComponent(song.id)+'&source=netease&br=128',18000)
-          .then(function(d2){if(d2&&d2.url)return{url:d2.url,via:'netease'};throw new Error('no-url');});
-        throw new Error('no-url');
-      });
+        var url=d&&d.data&&d.data.url;
+        if(!url)throw new Error('qq-no-url');
+        return {url:url.replace(/^http:/,'https:'),via:'qq'};
+      }).catch(function(){return switchSource(song);});
+  }
+  if(song.preview&&song.playUrl){
+    return Promise.resolve({url:song.playUrl,via:song.source,preview:true});
   }
   if(song.source==='kugou'){
     /* 酷狗直链先试，不通就换源到网易云同名歌曲 */
@@ -1410,7 +1551,8 @@ function resolvePlayUrl(song){
     return tryDirect.then(function(url){return{url:url,via:'kugou'};})
       .catch(function(){return switchSource(song);});
   }
-  return Promise.reject(new Error('unsupported'));
+  /* 酷我 / 哔哩哔哩等无直链平台：自动换源 */
+  return switchSource(song);
 }
 function switchSource(song){
   return searchNetease(song.name+' '+song.artist,10).then(function(list){
@@ -1429,7 +1571,7 @@ function switchSource(song){
 }
 function playSong(song){
   var token=++state.playToken;
-  state.current=song;state.resolving=true;
+  state.current=song;state.resolving=true;song._via='';
   pushHistory(song);
   updatePlayerUI();markPlayingRows();
   $('#mini').classList.add('show');
@@ -1438,8 +1580,9 @@ function playSong(song){
   resolvePlayUrl(song).then(function(res){
     if(token!==state.playToken)return;
     state.resolving=false;
+    if(res.preview)toast('这是'+platName(song.source)+'官方试听片段，不是全曲');
     if(res.switchedFrom){
-      toast('酷狗直链不可用，已自动换源到网易云');
+      toast(platName(res.switchedFrom)+'直链不可用，已自动换源到网易云');
       if(res.alt&&res.alt.picId&&!song.picUrl){song.picId=res.alt.picId;ensureCover(song).then(updatePlayerUI);}
       song._via='netease';
     }else song._via=res.via;
@@ -1540,12 +1683,20 @@ function loadLyrics(song){
   state.lyricsFor=key;state.lyrics=[];state.lyrIndex=-1;
   renderLyrics();
   var job;
-  if(song.source==='netease'){
-    job=fetchJSON(GD+'?types=lyric&id='+encodeURIComponent(song.id)+'&source=netease',16000)
+  if(song.source==='netease'||song.source==='joox'){
+    job=fetchJSON(GD+'?types=lyric&id='+encodeURIComponent(song.id)+'&source='+song.source,16000)
       .then(function(d){return {lrc:d.lyric||'',tlyric:d.tlyric||''};});
   }else if(song.lrcUrl){
     job=fetchText(song.lrcUrl,16000).then(function(t){return {lrc:t,tlyric:''};});
-  }else job=Promise.reject(new Error('no-lyric'));
+  }else{
+    /* QQ/酷我/Deezer/Apple/B站：按歌名+歌手自动匹配网易云同步歌词 */
+    job=searchNetease(song.name+' '+(song.artist||'').split(' / ')[0],5)
+      .then(function(list){
+        var best=list.filter(function(x){return x.name===song.name;})[0]||list[0];
+        if(!best)throw new Error('no-lyric-match');
+        return fetchJSON(GD+'?types=lyric&id='+encodeURIComponent(best.id)+'&source=netease',16000);
+      }).then(function(d){return {lrc:d.lyric||'',tlyric:d.tlyric||''};});
+  }
   job.then(function(d){
     if(state.lyricsFor!==key)return;
     var main=parseLRC(d.lrc).filter(function(l){return l.text;});
@@ -1614,7 +1765,7 @@ function updatePlayerUI(){
   if(s.picUrl)$('#mini-cover').src=s.picUrl;
   $('#np-name').textContent=s.name;
   $('#np-artist').textContent=(s.artist||'未知歌手')+(s.album?' · '+s.album:'');
-  $('#np-src').textContent='正在播放 · '+platName(s._via||s.source)+(s._via&&s._via!==s.source?'（已换源）':'');
+  $('#np-src').textContent='正在播放 · '+platName(s._via||s.source)+(s._via&&s._via!==s.source?'（已换源）':'')+(s.preview&&(!s._via||s._via===s.source)?' · 试听片段':'');
   $('#np-fav').classList.toggle('faved',isFav(s));
   if(s.picUrl){
     $('#np-cover').src=s.picUrl;
@@ -1816,13 +1967,12 @@ function init(){
     if(!state.current)return;
     toast('正在换源重新获取播放地址…');
     var s=state.current;
-    if(s.source==='netease'){
-      /* 网易云失效时到酷狗找同名，再回网易云取可播版本 */
-      searchKugou(s.name+' '+s.artist).then(function(list){
-        if(list.length)toast('酷狗也有这首歌；当前仍用网易云播放');
-        else toast('其他平台没找到同名歌曲');
-      }).catch(function(){toast('换源查询失败，稍后再试');});
-      playSong(s);
+    if(s.preview){
+      toast('正在为你换全曲音源…');
+      switchSource(s).then(function(res){
+        s._via=res.via;audio.src=res.url;audio.play();updatePlayerUI();
+        toast('已换源到网易云全曲');
+      }).catch(function(){toast('没找到全曲音源，先听试听吧');});
     }else playSong(s);
   });
   var seek=$('#np-seek'),seeking=false;
@@ -1871,8 +2021,19 @@ function init(){
   });
   audio.addEventListener('error',function(){
     if(!state.current||state.resolving)return;
-    toast('播放中断，正在重新获取地址…');
     var s=state.current,token=state.playToken;
+    /* QQ 无损 FLAC 在部分浏览器播不了：自动换网易云全曲 */
+    if(s.source==='qq'&&s._via==='qq'){
+      toast('当前浏览器播不了无损格式，正在自动换源…');
+      switchSource(s).then(function(res){
+        if(state.current!==s||state.playToken!==token)return;
+        s._via=res.via;audio.src=res.url;audio.play();updatePlayerUI();
+      }).catch(function(){toast('换源失败，试试下一首');});
+      return;
+    }
+    if(s._retried){toast('这首歌播放失败，试试下一首');return;}
+    s._retried=true;
+    toast('播放中断，正在重新获取地址…');
     setTimeout(function(){if(state.current===s&&state.playToken===token)playSong(s);},600);
   });
   if('mediaSession' in navigator){
