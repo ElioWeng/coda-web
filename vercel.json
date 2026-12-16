@@ -32,6 +32,14 @@
     {
       "destination": "/api/proxy?route=bodian-lyrics",
       "source": "/api/bodian/lyrics"
+    },
+    {
+      "destination": "/api/proxy?route=gd",
+      "source": "/api/gd"
+    },
+    {
+      "destination": "/api/proxy?route=qq",
+      "source": "/api/qq"
     }
   ]
 }

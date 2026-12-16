@@ -28,11 +28,11 @@ async function readBody(req) {
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return {}; }
 }
 
-async function forward(res, upstreamPath, init, cache) {
+async function forward(res, upstreamPath, init, cache, base) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
   try {
-    const r = await fetch(UPSTREAM + upstreamPath, {
+    const r = await fetch((base || UPSTREAM) + upstreamPath, {
       ...init,
       signal: ctl.signal,
       headers: { 'Content-Type': 'application/json', 'User-Agent': 'coda-web-proxy' },
@@ -63,7 +63,7 @@ export default async function handler(req, res) {
 
   if (route === 'health') {
     if (req.method !== 'GET') return send(res, 405, { error: 'method_not_allowed' });
-    return send(res, 200, { ok: true, proxy: 'coda-web', platforms: ['qishui', 'bodian'] }, 'no-store');
+    return send(res, 200, { ok: true, proxy: 'coda-web', platforms: ['qishui', 'bodian', 'gd', 'qq'] }, 'no-store');
   }
 
   // ---- 汽水：推荐歌单 / 歌单详情 ----
@@ -138,6 +138,37 @@ export default async function handler(req, res) {
     // session 固定为 null：不转发任何登录会话。
     return forward(res, upstream, { method: 'POST', body: JSON.stringify({ params: clean, session: null }) },
       route === 'bodian-lyrics' ? 'private, max-age=300' : 'no-store');
+  }
+
+
+  // ---- GD 音乐接口代理（网易云/JOOX 等搜索、播放地址、歌词、封面、歌单）----
+  // 手机只连本站域名，避免直连上游在移动网络下不稳定；参数白名单校验。
+  if (route === 'gd') {
+    if (req.method !== 'GET') return send(res, 405, { error: 'method_not_allowed' });
+    const types = url.searchParams.get('types') || '';
+    const source = url.searchParams.get('source') || '';
+    if (!['search','url','pic','lyric','playlist'].includes(types)) return send(res, 400, { error: 'invalid_request' });
+    if (!['netease','joox','kugou','kuwo','bilibili','tencent'].includes(source)) return send(res, 400, { error: 'invalid_request' });
+    const q = new URLSearchParams({ types, source });
+    for (const k of ['id','name','count','pages','br','size']) {
+      const v = url.searchParams.get(k);
+      if (v !== null) {
+        if (v.length > 200) return send(res, 400, { error: 'invalid_request' });
+        q.set(k, v);
+      }
+    }
+    return forward(res, '/api.php?' + q.toString(), { method: 'GET' },
+      types === 'url' ? 'no-store' : 'private, max-age=120', 'https://music-api.gdstudio.xyz');
+  }
+
+  // ---- QQ 音乐接口代理（搜索 / 播放链接，白名单路径）----
+  if (route === 'qq') {
+    if (req.method !== 'GET') return send(res, 405, { error: 'method_not_allowed' });
+    const path = url.searchParams.get('path') || '';
+    if (!/^\/music\/tencent\/(search\/song|song\/link)\?[^#]{1,300}$/.test(path)) {
+      return send(res, 400, { error: 'invalid_request' });
+    }
+    return forward(res, path, { method: 'GET' }, 'no-store', 'https://api.vkeys.cn');
   }
 
   return send(res, 404, { error: 'unknown_route', message: '未知代理路由' });
