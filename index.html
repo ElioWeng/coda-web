@@ -52,8 +52,8 @@ img{display:block;max-width:100%}
 .cover-ph{position:absolute;inset:0;display:grid;place-items:center;color:rgba(255,255,255,.92);
   background:linear-gradient(140deg,#2ea3ff,#5e5ce6 58%,#bf5af2)}
 .cover-ph svg{width:44%;height:44%;max-width:44px;max-height:44px;opacity:.92}
-img.cover-img{position:relative;z-index:1;opacity:0;transition:opacity .25s ease}
-img.cover-img.loaded{opacity:1}
+img.cover-img{position:relative;z-index:1;opacity:1}
+img.cover-img.broken{opacity:0}
 a{color:var(--accent);text-decoration:none}
 ::-webkit-scrollbar{width:0;height:0}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:8px}
@@ -540,7 +540,7 @@ input[type=range]::-moz-range-thumb{width:15px;height:15px;border:0;border-radiu
 
 <!-- 迷你播放条 -->
 <div id="mini" role="button" aria-label="打开正在播放">
-  <div class="cov"><span class="cover-ph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></span><img id="mini-cover" class="cover-img" alt="" decoding="async" onload="this.classList.add('loaded')" onerror="this.classList.remove('loaded')"></div>
+  <div class="cov"><span class="cover-ph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></span><img id="mini-cover" class="cover-img" alt="" decoding="async" onload="this.classList.remove('broken')" onerror="coverImgError(this)"></div>
   <div class="meta"><div class="name" id="mini-name"></div><div class="artist" id="mini-artist"></div></div>
   <button class="pbtn" id="mini-play" aria-label="播放或暂停"></button>
   <button class="pbtn" id="mini-next" aria-label="下一首"></button>
@@ -762,19 +762,28 @@ function thumbUrl(url,size){
   if(/gtimg\.cn|qpic\.cn/.test(url))return url.replace(/R\d+x\d+/,'R'+size+'x'+size);
   return url;
 }
+function coverImgError(img){
+  var src=img.getAttribute('src')||'';
+  if(src&&src.indexOf('/api/img?')<0&&!img.dataset.proxied){
+    img.dataset.proxied='1';
+    img.src='/api/img?url='+encodeURIComponent(src);
+    return;
+  }
+  img.classList.add('broken');
+}
 function coverPlaceholder(){return '<span class="cover-ph" aria-hidden="true">'+icon('music')+'</span>';}
 function coverImg(url,opts){
   opts=opts||{};
   var eager=!!opts.eager;
   return '<img class="cover-img" '+(url?'src="'+esc(thumbUrl(url,opts.size||120))+'" ':'')
     +(opts.key?'data-cover-key="'+esc(opts.key)+'" ':'')
-    +'alt="" decoding="async" loading="'+(eager?'eager':'lazy')+'" fetchpriority="'+(eager?'high':'low')+'"'
+    +'alt="" decoding="async" loading="'+(eager?'eager':'lazy')+'"'+(eager?' fetchpriority="high"':'')
     +(opts.wh?' width="'+opts.wh+'" height="'+opts.wh+'"':'')
-    +' onload="this.classList.add(\'loaded\')" onerror="this.classList.remove(\'loaded\')">';
+    +' onload="this.classList.remove(\'broken\')" onerror="coverImgError(this)">';
 }
 function coverUrl(song,size){return song.picUrl?thumbUrl(song.picUrl,size||120):'';}
 /* 封面地址缓存：内存 + localStorage，下次打开直接出图、零请求 */
-var COVER_LS='coda-cover-v1',coverStore={};
+var COVER_LS='coda-cover-v2',coverStore={};
 try{coverStore=JSON.parse(localStorage.getItem(COVER_LS)||'{}')||{};}catch(e){coverStore={};}
 var coverSaveTimer=null;
 function saveCoverStore(){
@@ -791,7 +800,7 @@ function coverCacheKey(song,size){return song.source+':'+song.picId+':'+(size||1
 function applyCachedCover(song){
   if(!song||song.picUrl||!song.picId)return song;
   var u=coverStore[coverCacheKey(song,120)];
-  if(u)song.picUrl=u;
+  if(u&&/^https:\/\//.test(u))song.picUrl=u;
   return song;
 }
 var coverCache={};
@@ -802,7 +811,7 @@ function ensureCover(song,size){
   if(size>120&&song.picBig)return Promise.resolve(song.picBig);
   if(song.picId&&(song.source==='netease'||song.source==='joox')){
     var key=coverCacheKey(song,size);
-    if(coverStore[key]){
+    if(coverStore[key]&&/^https:\/\//.test(coverStore[key])){
       if(size<=120)song.picUrl=coverStore[key];else song.picBig=coverStore[key];
       return Promise.resolve(coverStore[key]);
     }
@@ -832,8 +841,8 @@ function pumpCoverQueue(){
         coverActive--;delete coverQueued[job.key];
         if(url){
           document.querySelectorAll('img[data-cover-key="'+CSS.escape(job.key)+'"]').forEach(function(img){
-            img.onload=function(){img.classList.add('loaded');};
-            img.onerror=function(){img.classList.remove('loaded');};
+            img.onload=function(){img.classList.remove('broken');};
+            img.onerror=function(){coverImgError(img);};
             img.src=url;
           });
           if(state.current&&songKey(state.current)===job.key)updatePlayerUI();
@@ -873,6 +882,7 @@ function hydrateCovers(root,songs){
     if(!s)return;
     if(s.picUrl){
       if(!img.getAttribute('src')){img.src=thumbUrl(s.picUrl,120);}
+      else if(img.complete&&!img.naturalWidth)coverImgError(img);
       return;
     }
     if(coverSongByImg)coverSongByImg.set(img,s);
@@ -1677,7 +1687,7 @@ function renderDetail(opts){
     +'<div class="cov"'+(opts.round?' style="border-radius:50%"':'')+(opts.grad?' style="background:'+opts.grad+';display:grid;place-items:center;color:#fff"':'')+'>'
     +(opts.icon&&!opts.cover?'<span style="width:56px;height:56px;display:block">'+icon(opts.icon)+'</span>'
       :coverPlaceholder()+'<img id="detail-cover" class="cover-img" '+(opts.cover?'src="'+esc(thumbUrl(opts.cover,400))+'" ':'')
-        +'alt="" decoding="async" loading="eager" fetchpriority="high" onload="this.classList.add(\'loaded\')" onerror="this.classList.remove(\'loaded\')">')
+        +'alt="" decoding="async" loading="eager" fetchpriority="high" onload="this.classList.remove(\'broken\')" onerror="coverImgError(this)">')
     +'</div>'
     +'<div class="info">'+(opts.badge?'<span class="badge">'+esc(opts.badge)+'</span>':'')
     +'<h1>'+esc(opts.title)+'</h1>'

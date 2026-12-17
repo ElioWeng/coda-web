@@ -44,6 +44,10 @@
     {
       "destination": "/api/proxy?route=netease-search",
       "source": "/api/netease/search"
+    },
+    {
+      "destination": "/api/proxy?route=img",
+      "source": "/api/img"
     }
   ]
 }
