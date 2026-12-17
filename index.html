@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
+<meta http-equiv="Cache-Control" content="no-cache, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta name="app-version" content="v2026.12.17.2">
 <link rel="icon" href="data:,">
 <link rel="preconnect" href="https://p1.music.126.net" crossorigin>
 <link rel="preconnect" href="https://p2.music.126.net" crossorigin>
@@ -521,7 +524,7 @@ input[type=range]::-moz-range-thumb{width:15px;height:15px;border:0;border-radiu
 
       <div class="set-title">关于</div>
       <div class="set-group">
-        <div class="set-row"><div class="meta"><div class="name">Coda 网页版</div>
+        <div class="set-row"><div class="meta"><div class="name">Coda 网页版 <span class="badge" id="app-ver">v2026.12.17.2</span></div>
           <div class="d">按 Coda 0.1.4（build 8，开发者 Wow-CaiCai）的界面与功能重做。原版是面向 Mac、iPhone 与 iPad 的原生 SwiftUI 音乐客户端，口号“好的音乐，没有围墙”。</div></div></div>
         <div class="set-row"><div class="meta"><div class="name">开源与致谢</div>
           <div class="d">Coda 以 AGPL-3.0-or-later 开源，派生自 Kumone，并致谢 MeloX、Beans-Music、Lyricify Lyrics Helper、qishui-api、libresoda、Lucide 等开源项目。网页版图标为内联线条图标。</div></div></div>
@@ -762,8 +765,23 @@ function thumbUrl(url,size){
   if(/gtimg\.cn|qpic\.cn/.test(url))return url.replace(/R\d+x\d+/,'R'+size+'x'+size);
   return url;
 }
+/* 封面硬兜底：有本站代理时封面默认走 /api/img（手机只连本站域名），
+   不再先直连封面域名等 onerror——移动网络/VPN 下直连常挂住不报错，
+   onerror 等不到就永远只剩占位图。无代理（github.io）才直连。 */
+var APP_VER='v2026.12.17.2';
+function coverSrc(url,size){
+  if(!url)return '';
+  var direct=thumbUrl(url,size||120);
+  if(typeof PROXY!=='undefined'&&PROXY.ok&&/^https:\/\//.test(direct))
+    return '/api/img?url='+encodeURIComponent(direct);
+  return direct;
+}
 function coverImgError(img){
+  var direct=img.getAttribute('data-cover-url')||'';
   var src=img.getAttribute('src')||'';
+  if(src.indexOf('/api/img?')===0&&direct&&!img.dataset.fallback){
+    img.dataset.fallback='1';img.src=direct;return;
+  }
   if(src&&src.indexOf('/api/img?')<0&&!img.dataset.proxied){
     img.dataset.proxied='1';
     img.src='/api/img?url='+encodeURIComponent(src);
@@ -771,11 +789,20 @@ function coverImgError(img){
   }
   img.classList.add('broken');
 }
+/* 代理探测完成前渲染的封面：探测成功后把还没出图的切到代理地址 */
+function upgradeCoversToProxy(){
+  document.querySelectorAll('img.cover-img[data-cover-url]').forEach(function(img){
+    if(img.complete&&img.naturalWidth)return;
+    var direct=img.getAttribute('data-cover-url');
+    if(direct)img.src='/api/img?url='+encodeURIComponent(direct);
+  });
+}
 function coverPlaceholder(){return '<span class="cover-ph" aria-hidden="true">'+icon('music')+'</span>';}
 function coverImg(url,opts){
   opts=opts||{};
   var eager=!!opts.eager;
-  return '<img class="cover-img" '+(url?'src="'+esc(thumbUrl(url,opts.size||120))+'" ':'')
+  var direct=url?thumbUrl(url,opts.size||120):'';
+  return '<img class="cover-img" '+(direct?'src="'+esc(coverSrc(url,opts.size||120))+'" data-cover-url="'+esc(direct)+'" ':'')
     +(opts.key?'data-cover-key="'+esc(opts.key)+'" ':'')
     +'alt="" decoding="async" loading="'+(eager?'eager':'lazy')+'"'+(eager?' fetchpriority="high"':'')
     +(opts.wh?' width="'+opts.wh+'" height="'+opts.wh+'"':'')
@@ -843,7 +870,8 @@ function pumpCoverQueue(){
           document.querySelectorAll('img[data-cover-key="'+CSS.escape(job.key)+'"]').forEach(function(img){
             img.onload=function(){img.classList.remove('broken');};
             img.onerror=function(){coverImgError(img);};
-            img.src=url;
+            img.setAttribute('data-cover-url',url);
+            img.src=coverSrc(url,120);
           });
           if(state.current&&songKey(state.current)===job.key)updatePlayerUI();
         }
@@ -863,11 +891,7 @@ function hydrateCovers(root,songs){
   songs.forEach(function(s){applyCachedCover(s);byKey[songKey(s)]=s;});
   var imgs=root.querySelectorAll('img[data-cover-key]');
   if(!imgs.length)return;
-  if(!('IntersectionObserver' in window)){
-    imgs.forEach(function(img){var s=byKey[img.getAttribute('data-cover-key')];if(s&&!s.picUrl)queueCover(s);});
-    return;
-  }
-  if(!coverObserver){
+  if(!coverObserver&&'IntersectionObserver' in window){
     coverObserver=new IntersectionObserver(function(entries){
       entries.forEach(function(en){
         if(!en.isIntersecting)return;
@@ -875,18 +899,23 @@ function hydrateCovers(root,songs){
         var s=coverSongByImg&&coverSongByImg.get(en.target);
         if(s&&!s.picUrl)queueCover(s);
       });
-    },{rootMargin:'400px 0px',threshold:0.01});
+    },{rootMargin:'600px 0px',threshold:0.01});
   }
-  imgs.forEach(function(img){
+  imgs.forEach(function(img,idx){
     var s=byKey[img.getAttribute('data-cover-key')];
     if(!s)return;
     if(s.picUrl){
-      if(!img.getAttribute('src')){img.src=thumbUrl(s.picUrl,120);}
+      if(!img.getAttribute('src')){
+        img.setAttribute('data-cover-url',thumbUrl(s.picUrl,120));
+        img.src=coverSrc(s.picUrl,120);
+      }
       else if(img.complete&&!img.naturalWidth)coverImgError(img);
       return;
     }
-    if(coverSongByImg)coverSongByImg.set(img,s);
-    coverObserver.observe(img);
+    /* 前 30 首不等可视区观察器，渲染后立即排队取封面 */
+    if(idx<30){queueCover(s);return;}
+    if(coverObserver){if(coverSongByImg)coverSongByImg.set(img,s);coverObserver.observe(img);}
+    else queueCover(s);
   });
 }
 
@@ -1055,6 +1084,7 @@ function detectProxy(){
         if(p.id==='bodian'){p.status='preview';p.note='可搜索、同步歌词；匿名播放为约 29 秒试听（已标注），播放页点「换源」听全曲';}
       });
       renderPlatChips();
+      upgradeCoversToProxy();
       if(state.page==='settings')renderSettings();
       if(state.homeLoaded)loadHomePlats();
       loadQishuiHome();
@@ -1261,7 +1291,7 @@ function songRow(s,i,opts){
   return '<div class="row'+(cur?' playing':'')+'" data-row-key="'+esc(songKey(s))+'">'
     +(opts.rank?'<div class="idx'+(i<3?' top':'')+'">'+(i+1)+'</div>':'')
     +'<button class="cov" data-play="'+i+'" aria-label="播放 '+esc(s.name)+'">'+coverPlaceholder()
-    +coverImg(s.picUrl,{size:120,eager:i<6,wh:48,key:s.picUrl?'':songKey(s)})
+    +coverImg(s.picUrl,{size:120,eager:i<30,wh:48,key:s.picUrl?'':songKey(s)})
     +'<span class="eq"><i></i><i></i><i></i></span></button>'
     +'<button class="meta" data-play="'+i+'" style="text-align:left;min-height:44px">'
     +'<div class="name"><span style="overflow:hidden;text-overflow:ellipsis">'+esc(s.name)+'</span>'+(opts.badge?srcBadge(s):'')+'</div>'
@@ -1441,7 +1471,7 @@ function openScene(sc){
       title:sc.name+'模式',desc:'听歌场景 · 来自网易云搜索「'+sc.kw+'」',
       cover:songs[0]&&songs[0].picUrl,songs:songs,grad:sc.grad,icon:sc.icon
     });
-    if(songs[0])ensureCover(songs[0],400).then(function(u){var img=$('#detail-cover');if(img&&u)img.src=u;});
+    if(songs[0])ensureCover(songs[0],400).then(function(u){var img=$('#detail-cover');if(img&&u){img.setAttribute('data-cover-url',u);img.src=coverSrc(u,400);}});
   }).catch(function(){
     renderDetail({title:sc.name+'模式',desc:'',songs:[],emptyTitle:'这个场景暂时没找到歌',emptyDesc:'接口没有回应，稍后再试。'});
   });
@@ -1514,7 +1544,15 @@ function dedupeSongs(songs){
   var seen={},out=[];
   songs.forEach(function(s){
     var k=(s.name+'|'+s.artist).toLowerCase().replace(/\s+/g,'');
-    if(seen[k])return;seen[k]=1;out.push(s);
+    if(seen[k]){
+      var prev=seen[k];
+      if(!prev.picUrl&&s.picUrl)prev.picUrl=s.picUrl;
+      if(!prev.picId&&s.picId)prev.picId=s.picId;
+      if(!prev.duration&&s.duration)prev.duration=s.duration;
+      if(!prev.album&&s.album)prev.album=s.album;
+      return;
+    }
+    seen[k]=s;out.push(s);
   });
   return out;
 }
@@ -1660,7 +1698,7 @@ function openArtist(name){
     renderDetail({title:name,desc:'歌手 · 网易云热门歌曲',cover:(mine[0]||songs[0]||{}).picUrl,
       songs:mine.length?mine:songs,round:true});
     var first=mine[0]||songs[0];
-    if(first)ensureCover(first,400).then(function(u){var img=$('#detail-cover');if(img&&u)img.src=u;});
+    if(first)ensureCover(first,400).then(function(u){var img=$('#detail-cover');if(img&&u){img.setAttribute('data-cover-url',u);img.src=coverSrc(u,400);}});
   }).catch(function(){renderDetail({title:name,desc:'',songs:[],emptyTitle:'加载失败',emptyDesc:'接口没有回应，稍后再试。'});});
 }
 function openAlbum(a){
@@ -1670,7 +1708,7 @@ function openAlbum(a){
     renderDetail({title:a.name,desc:'专辑 · '+a.artist,cover:a.song&&a.song.picUrl,
       songs:mine.length?mine:songs,
       extraBtn:{label:isFavAlbum(a)?'已收藏专辑':'收藏专辑',fn:function(){toggleFavAlbum(a);openAlbum(a);}}});
-    if(a.song)ensureCover(a.song,400).then(function(u){var img=$('#detail-cover');if(img&&u)img.src=u;});
+    if(a.song)ensureCover(a.song,400).then(function(u){var img=$('#detail-cover');if(img&&u){img.setAttribute('data-cover-url',u);img.src=coverSrc(u,400);}});
   }).catch(function(){renderDetail({title:a.name,desc:'',songs:[],emptyTitle:'加载失败',emptyDesc:'接口没有回应，稍后再试。'});});
 }
 
@@ -1686,7 +1724,7 @@ function renderDetail(opts){
     '<div class="detail-head">'
     +'<div class="cov"'+(opts.round?' style="border-radius:50%"':'')+(opts.grad?' style="background:'+opts.grad+';display:grid;place-items:center;color:#fff"':'')+'>'
     +(opts.icon&&!opts.cover?'<span style="width:56px;height:56px;display:block">'+icon(opts.icon)+'</span>'
-      :coverPlaceholder()+'<img id="detail-cover" class="cover-img" '+(opts.cover?'src="'+esc(thumbUrl(opts.cover,400))+'" ':'')
+      :coverPlaceholder()+'<img id="detail-cover" class="cover-img" '+(opts.cover?'src="'+esc(coverSrc(opts.cover,400))+'" data-cover-url="'+esc(thumbUrl(opts.cover,400))+'" ':'')
         +'alt="" decoding="async" loading="eager" fetchpriority="high" onload="this.classList.remove(\'broken\')" onerror="coverImgError(this)">')
     +'</div>'
     +'<div class="info">'+(opts.badge?'<span class="badge">'+esc(opts.badge)+'</span>':'')
@@ -2198,20 +2236,20 @@ function updatePlayerUI(){
   $('#mini-name').textContent=s.name;
   $('#mini-artist').textContent=s.artist||'未知歌手';
   applyCachedCover(s);
-  if(s.picUrl){var mc=$('#mini-cover');if(mc.getAttribute('src')!==thumbUrl(s.picUrl,120))mc.src=thumbUrl(s.picUrl,120);}
+  if(s.picUrl){var mc=$('#mini-cover');var msrc=coverSrc(s.picUrl,120);if(mc.getAttribute('src')!==msrc){mc.setAttribute('data-cover-url',thumbUrl(s.picUrl,120));mc.src=msrc;}}
   $('#np-name').textContent=s.name;
   $('#np-artist').textContent=(s.artist||'未知歌手')+(s.album?' · '+s.album:'');
   $('#np-src').textContent='正在播放 · '+platName(s._via||s.source)+(s._via&&s._via!==s.source?'（已换源）':'')+(s.preview&&(!s._via||s._via===s.source)?' · 试听片段':'');
   $('#np-fav').classList.toggle('faved',isFav(s));
   if(s.picUrl){
-    var small=thumbUrl(s.picUrl,120),npc=$('#np-cover');
-    if(npc.getAttribute('src')!==small&&npc.getAttribute('data-big-for')!==songKey(s))npc.src=small;
+    var small=coverSrc(s.picUrl,120),npc=$('#np-cover');
+    if(npc.getAttribute('src')!==small&&npc.getAttribute('data-big-for')!==songKey(s)){npc.setAttribute('data-cover-url',thumbUrl(s.picUrl,120));npc.src=small;}
     $('#np-bg').style.backgroundImage='url("'+small.replace(/"/g,'')+'")';
     /* 大封面后到：先小图占位，400px 到了再换，不堵播放 */
     if(s._bigFor!==songKey(s)){
       s._bigFor=songKey(s);
       ensureCover(s,400).then(function(u){
-        if(u&&state.current===s){npc.src=u;npc.setAttribute('data-big-for',songKey(s));}
+        if(u&&state.current===s){npc.setAttribute('data-cover-url',u);npc.src=coverSrc(u,400);npc.setAttribute('data-big-for',songKey(s));}
       });
     }
   }

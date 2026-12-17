@@ -189,20 +189,20 @@ export default async function handler(req, res) {
     if (req.method !== 'GET') return send(res, 405, { error: 'method_not_allowed' });
     let target;
     try { target = new URL(url.searchParams.get('url') || ''); } catch { return send(res, 400, { error: 'invalid_request' }); }
-    const okSuffix = ['.music.126.net','.gtimg.cn','.qpic.cn','.mzstatic.com','.dzcdn.net','.kuwo.cn','.hdslb.com','.kugou.com','.douyinpic.com','.byteimg.com','.qq.com'];
+    const okSuffix = ['.126.net','.gtimg.cn','.qpic.cn','.mzstatic.com','.dzcdn.net','.kuwo.cn','.hdslb.com','.kugou.com','.douyinpic.com','.byteimg.com','.douyinvod.com','.qq.com','.y.qq.com','.sinaimg.cn'];
     if (target.protocol !== 'https:' || !okSuffix.some((sfx) => target.hostname.endsWith(sfx))) {
       return send(res, 400, { error: 'invalid_request' });
     }
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), 15000);
     try {
-      const r = await fetch(target.toString(), { signal: ctl.signal, headers: { 'User-Agent': 'coda-web-proxy' } });
+      const r = await fetch(target.toString(), { signal: ctl.signal, headers: { 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15', 'Referer': target.origin + '/', 'Accept': 'image/avif,image/webp,image/*,*/*;q=0.8' } });
       if (!r.ok) return send(res, 502, { error: 'upstream_unavailable' });
       const buf = Buffer.from(await r.arrayBuffer());
       if (buf.length > 3 * 1024 * 1024) return send(res, 502, { error: 'too_large' });
       res.writeHead(200, {
         'Content-Type': r.headers.get('content-type') || 'image/jpeg',
-        'Cache-Control': 'public, max-age=86400, s-maxage=604800',
+        'Cache-Control': 'public, max-age=604800, s-maxage=2592000, stale-while-revalidate=86400',
       });
       return res.end(buf);
     } catch {
